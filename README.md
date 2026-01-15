@@ -11,12 +11,13 @@ I've been working on getting my Lenovo ThinkPad P70 running perfectly with Linux
 - **Firmware:** N1DETC3W (Version 2.49, 2024-03-18)
 
 ## The Issues I Encountered
-I noticed two critical problems on modern Linux kernels:
+I noticed three critical problems on modern Linux kernels:
 1.  **The Shutdown Hang:** Every time I tried to shut down, the system would just hang. The screen would go black, but the fans would keep spinning and the keyboard backlight stayed on. I had to force it to turn off manually, which is never ideal. It turned out to be a conflict between ACPI and my Nvidia drivers.
 2.  **S3 Sleep (Suspend-to-RAM) Failure:** When I'd put the laptop to sleep (S3/Deep sleep), I couldn't get it to wake up properly. I'd just get a black screen because (I think)) the video memory wasn't being preserved correctly.
+3.  **Nvidia Suspend Loop:** Even after enabling video memory preservation, the system would sometimes fail to suspend, retrying multiple times before succeeding or failing completely. Logs showed `NVRM: System Power Management attempted without driver procfs suspend interface`. This was caused by the Nvidia driver trying to save VRAM to `/var` (which is a directory) instead of a specific temporary file path.
 
 ## How I Fixed It
-I found that the solution involves a combination of specific kernel parameters and enabling some Nvidia-specific systemd services. This setup ensures ACPI handles the power-off correctly and that the Nvidia driver saves video memory to RAM during suspend.
+I found that the solution involves a combination of specific kernel parameters, enabling Nvidia-specific systemd services, and fixing the VRAM temporary path.
 
 ### The Automated Way
 I wrote a script to automate all of this for myself. You can use it too:
@@ -40,14 +41,25 @@ Here are the steps I took:
     ```bash
     sudo update-grub
     ```
-3.  **Enabling Nvidia Services:**
+3.  **Fixing Nvidia VRAM Path:**
+    The driver defaults to `/var` which causes errors. It needs to be set to `/var/tmp`.
+    I edited `/etc/modprobe.d/nvidia-graphics-drivers-kms.conf` (or created a new file in `/etc/modprobe.d/`) to include:
+    ```text
+    options nvidia NVreg_TemporaryFilePath=/var/tmp
+    ```
+    Then update the initramfs:
+    ```bash
+    sudo update-initramfs -u
+    ```
+
+4.  **Enabling Nvidia Services:**
     I had to make sure these services were active to handle the power transitions:
     ```bash
     sudo systemctl enable nvidia-suspend.service
     sudo systemctl enable nvidia-hibernate.service
     sudo systemctl enable nvidia-resume.service
     ```
-4.  **Rebooting.**
+5.  **Rebooting.**
 
 ## Verification
 Once I rebooted, I verified the sleep mode by running:

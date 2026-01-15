@@ -33,7 +33,31 @@ else
     update-grub
 fi
 
-# 2. Enable Nvidia Services
+# 2. Fix Nvidia VRAM Temporary Path
+NVIDIA_CONF="/etc/modprobe.d/nvidia-graphics-drivers-kms.conf"
+if [ -f "$NVIDIA_CONF" ]; then
+    echo "Checking Nvidia configuration for correct TemporaryFilePath..."
+    if grep -q "NVreg_TemporaryFilePath=/var$" "$NVIDIA_CONF"; then
+        echo "Fixing incorrect TemporaryFilePath in $NVIDIA_CONF..."
+        sed -i 's|NVreg_TemporaryFilePath=/var$|NVreg_TemporaryFilePath=/var/tmp|' "$NVIDIA_CONF"
+        echo "Updating initramfs..."
+        update-initramfs -u
+    elif grep -q "NVreg_TemporaryFilePath=/var/tmp" "$NVIDIA_CONF"; then
+         echo "TemporaryFilePath already set correctly."
+    else
+         echo "Appending TemporaryFilePath to $NVIDIA_CONF..."
+         echo "options nvidia NVreg_TemporaryFilePath=/var/tmp" >> "$NVIDIA_CONF"
+         echo "Updating initramfs..."
+         update-initramfs -u
+    fi
+else
+    echo "Nvidia config file not found. Creating /etc/modprobe.d/nvidia-power-fix.conf..."
+    echo "options nvidia NVreg_TemporaryFilePath=/var/tmp" > /etc/modprobe.d/nvidia-power-fix.conf
+    echo "Updating initramfs..."
+    update-initramfs -u
+fi
+
+# 3. Enable Nvidia Services
 echo "Enabling Nvidia power management services..."
 systemctl enable nvidia-suspend.service
 systemctl enable nvidia-hibernate.service
