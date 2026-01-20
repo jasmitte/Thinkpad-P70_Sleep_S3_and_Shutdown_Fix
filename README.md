@@ -16,7 +16,7 @@ I noticed three critical problems on modern Linux kernels:
 2.  **S3 Sleep (Suspend-to-RAM) Failure:** The system would fail to resume from sleep, or enter a "suspend loop" where it tried repeatedly to sleep and failed.
 3.  **Nvidia Driver Crashes:** Logs showed `NVRM: System Power Management attempted without driver procfs suspend interface` and `nvidia-suspend.service` crashing with `Signal 9`. This was caused by the Nvidia driver failing to save VRAM to disk, even with correct paths configured.
 
-## The Solution (Stability over "Perfection")
+## The Solution
 Initially, I tried to make the Nvidia VRAM save/restore work (by fixing paths), but it proved unstable on this hardware/driver combination. 
 
 **The reliable fix was to explicitly DISABLE Nvidia's power management features.**
