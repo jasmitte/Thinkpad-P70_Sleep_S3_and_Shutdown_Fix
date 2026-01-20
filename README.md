@@ -12,12 +12,16 @@ I've been working on getting my Lenovo ThinkPad P70 running perfectly with Linux
 
 ## The Issues I Encountered
 I noticed three critical problems on modern Linux kernels:
-1.  **The Shutdown Hang:** Every time I tried to shut down, the system would just hang. The screen would go black, but the fans would keep spinning and the keyboard backlight stayed on. I had to force it to turn off manually, which is never ideal. It turned out to be a conflict between ACPI and my Nvidia drivers.
-2.  **S3 Sleep (Suspend-to-RAM) Failure:** When I'd put the laptop to sleep (S3/Deep sleep), I couldn't get it to wake up properly. I'd just get a black screen because (I think)) the video memory wasn't being preserved correctly.
-3.  **Nvidia Suspend Loop:** Even after enabling video memory preservation, the system would sometimes fail to suspend, retrying multiple times before succeeding or failing completely. Logs showed `NVRM: System Power Management attempted without driver procfs suspend interface`. This was caused by the Nvidia driver trying to save VRAM to `/var` (which is a directory) instead of a specific temporary file path.
+1.  **The Shutdown Hang:** Every time I tried to shut down, the system would just hang. The screen would go black, but the fans would keep spinning and the keyboard backlight stayed on. I had to force it to turn off manually.
+2.  **S3 Sleep (Suspend-to-RAM) Failure:** The system would fail to resume from sleep, or enter a "suspend loop" where it tried repeatedly to sleep and failed.
+3.  **Nvidia Driver Crashes:** Logs showed `NVRM: System Power Management attempted without driver procfs suspend interface` and `nvidia-suspend.service` crashing with `Signal 9`. This was caused by the Nvidia driver failing to save VRAM to disk, even with correct paths configured.
 
-## How I Fixed It
-I found that the solution involves a combination of specific kernel parameters, enabling Nvidia-specific systemd services, and fixing the VRAM temporary path.
+## The Solution (Stability over "Perfection")
+Initially, I tried to make the Nvidia VRAM save/restore work (by fixing paths), but it proved unstable on this hardware/driver combination. 
+
+**The reliable fix was to explicitly DISABLE Nvidia's power management features.**
+
+By stopping the Nvidia driver from trying to be "smart" about saving video memory, the system lets the standard Linux kernel handle the power state, which works perfectly for S3 Sleep and Shutdown.
 
 ### The Automated Way
 I wrote a script to automate all of this for myself. You can use it too:
@@ -29,41 +33,42 @@ I wrote a script to automate all of this for myself. You can use it too:
     ```
 3.  **Reboot** the system.
 
-### If You Prefer Doing It Manually
-Here are the steps I took:
+### Manual Steps (What the script does)
 
-1.  **Updating GRUB:**
-    I edited `/etc/default/grub` and appended these parameters to `GRUB_CMDLINE_LINUX_DEFAULT`:
+1.  **Kernel Parameters:**
+    Edit `/etc/default/grub` and ensure `GRUB_CMDLINE_LINUX_DEFAULT` includes:
     ```text
-    acpi=force intel_iommu=off nvidia-drm.modeset=1 nvidia.NVreg_PreserveVideoMemoryAllocations=1
+    acpi=force intel_iommu=off nvidia-drm.modeset=1
     ```
-2.  **Applying the Changes:**
-    ```bash
-    sudo update-grub
-    ```
-3.  **Fixing Nvidia VRAM Path:**
-    The driver defaults to `/var` which causes errors. It needs to be set to `/var/tmp`.
-    I edited `/etc/modprobe.d/nvidia-graphics-drivers-kms.conf` (or created a new file in `/etc/modprobe.d/`) to include:
+    (Crucially, **remove** `nvidia.NVreg_PreserveVideoMemoryAllocations=1` if present).
+
+2.  **Disable Nvidia Memory Preservation:**
+    Create/Edit `/etc/modprobe.d/nvidia-power-management.conf`:
     ```text
-    options nvidia NVreg_TemporaryFilePath=/var/tmp
+    options nvidia NVreg_PreserveVideoMemoryAllocations=0
     ```
-    Then update the initramfs:
+    Then run:
     ```bash
     sudo update-initramfs -u
     ```
 
-4.  **Enabling Nvidia Services:**
-    I had to make sure these services were active to handle the power transitions:
+3.  **Disable Nvidia Services:**
+    Prevent the driver services from interfering:
     ```bash
-    sudo systemctl enable nvidia-suspend.service
-    sudo systemctl enable nvidia-hibernate.service
-    sudo systemctl enable nvidia-resume.service
+    sudo systemctl disable --now nvidia-suspend.service
+    sudo systemctl disable --now nvidia-hibernate.service
+    sudo systemctl disable --now nvidia-resume.service
     ```
-5.  **Rebooting.**
+
+4.  **Disable Legacy Script:**
+    There is a fallback script that might force the resume logic anyway. Make it non-executable:
+    ```bash
+    sudo chmod -x /lib/systemd/system-sleep/nvidia
+    ```
+
+5.  **Reboot.**
 
 ## Verification
-Once I rebooted, I verified the sleep mode by running:
-```bash
-cat /sys/power/mem_sleep
-```
-I confirmed that `[deep]` was selected, which meant S3 sleep was finally working as intended.
+After rebooting:
+- **Shutdown:** Should happen cleanly in seconds.
+- **Sleep:** Closing the lid or selecting "Suspend" should work, and opening the lid/pressing power should wake it up instantly.
